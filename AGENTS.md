@@ -60,10 +60,7 @@ edited here, are the
 [developer-commands standard](https://github.com/aurum-alpha/workflows/blob/main/standards/015-commands.md)'s
 to answer.
 
-One linter now. eslint has been retired: `.oxlintrc.json` was written as a
-translation of the eslint config it replaced, at the same rules and severities,
-and the two were run side by side until they agreed finding for finding — which
-is what let the retirement be a deletion rather than a migration.
+oxlint is the client's one linter.
 
 **Both the oxlint and the formatting job are blocking here, with no
 stabilization window.** So the ordinary rule applies: lint and format pass
