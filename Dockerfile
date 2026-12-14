@@ -3,7 +3,7 @@
 # LOCAL / DEV — build UI + Go from source (docker compose build).
 # Production/GHCR uses Dockerfile.prod (CI binaries only). Keep image pins in sync:
 #   node:26-trixie
-#   golang:1.27.4-trixie
+#   golang:1.27.5-trixie
 #   debian:trixie-slim (fastgen + fastproxy — ships ffmpeg)
 #   busybox:1.36.1-musl (legacy note; fastproxy HEALTHCHECK uses wget from apt)
 
@@ -18,8 +18,8 @@ RUN npm i -g "pnpm@$(node -p "require('./package.json').packageManager.split('@'
 COPY client/ ./
 RUN pnpm run build
 
-# golang:1.27.4-trixie
-FROM golang@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS build
+# golang:1.27.5-trixie
+FROM golang@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
