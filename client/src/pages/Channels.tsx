@@ -35,6 +35,7 @@ import {
   type ChannelsSort,
   type ChannelsSortKey,
 } from '../lib/channelsFilters'
+import { apiFetch, failureText } from '../lib/api'
 
 type ChannelsResponse = {
   channels: Channel[]
@@ -148,11 +149,8 @@ export function ChannelsPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/channels')
+    apiFetch('/api/channels')
       .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`${res.status} ${res.statusText}`)
-        }
         return res.json() as Promise<ChannelsResponse>
       })
       .then((body) => {
@@ -163,7 +161,7 @@ export function ChannelsPage() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err))
+          setError(failureText(err))
         }
       })
     return () => {

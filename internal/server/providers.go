@@ -46,12 +46,12 @@ type providerListResponse struct {
 func ProviderDetailHandler(reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		settings, ok := reg.Provider(model.ProviderID(r.PathValue("id")))
 		if !ok {
-			http.NotFound(w, r)
+			unknownProvider(w, r, r.PathValue("id"))
 			return
 		}
 		detail := providerDetail{
@@ -71,7 +71,7 @@ func ProviderDetailHandler(reg *provider.Registry) http.HandlerFunc {
 func ProvidersHandler(reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		known := reg.Providers().Providers

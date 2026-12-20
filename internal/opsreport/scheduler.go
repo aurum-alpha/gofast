@@ -241,10 +241,10 @@ func (s *Scheduler) TestSMTP(ctx context.Context) error {
 		}
 	}
 	if strings.TrimSpace(cfg.SMTP.Host) == "" {
-		return fmt.Errorf("opsreport: smtp host is not configured")
+		return notSent("opsreport: smtp host is not configured")
 	}
 	if strings.TrimSpace(cfg.From) == "" || len(cfg.To) == 0 {
-		return fmt.Errorf("opsreport: from/to are required")
+		return notSent("opsreport: from/to are required")
 	}
 	rendered := RenderTestStub(base)
 	mailer := s.Mailer
@@ -327,10 +327,10 @@ func (s *Scheduler) sendFull(ctx context.Context, kind Kind) (Archive, error) {
 		}
 	}
 	if strings.TrimSpace(cfg.SMTP.Host) == "" {
-		return Archive{}, fmt.Errorf("opsreport: smtp host is not configured")
+		return Archive{}, notSent("opsreport: smtp host is not configured")
 	}
 	if strings.TrimSpace(cfg.From) == "" || len(cfg.To) == 0 {
-		return Archive{}, fmt.Errorf("opsreport: from/to are required")
+		return Archive{}, notSent("opsreport: from/to are required")
 	}
 
 	composer := &Composer{

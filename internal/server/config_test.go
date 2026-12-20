@@ -193,11 +193,11 @@ func TestConfigSaveHandler(t *testing.T) {
 	if rec := putConfig(t, h, `{"ops":[{"path":"proxy_all","value":true},{"path":"proxy_base_url","remove":true}]}`, ""); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid candidate status = %d body %s", rec.Code, rec.Body.String())
 	}
-	// Malformed body / empty ops → 400.
+	// Malformed body → 400; a body that parses and names no change → 422.
 	if rec := putConfig(t, h, `{"ops":`, ""); rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed status = %d", rec.Code)
 	}
-	if rec := putConfig(t, h, `{"ops":[]}`, ""); rec.Code != http.StatusBadRequest {
+	if rec := putConfig(t, h, `{"ops":[]}`, ""); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("empty ops status = %d", rec.Code)
 	}
 	// Cross-origin → 403.

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/j27-aurum/gofast/internal/requestid"
 )
 
 // Server is the HTTP process for fastgen/fastproxy: listen address, route
@@ -15,7 +17,9 @@ type Server struct {
 	Routes  func(mux *http.ServeMux) // optional; called after /healthz is registered
 }
 
-// Handler returns the HTTP handler for this server.
+// Handler returns the HTTP handler for this server. Every request gets a
+// request id before anything else runs, so the log line, the X-Request-Id
+// response header and an error body all name the same request.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	healthz := s.Healthz
@@ -26,19 +30,24 @@ func (s *Server) Handler() http.Handler {
 	if s.Routes != nil {
 		s.Routes(mux)
 	}
-	return WithRequestLog(mux)
+	return requestid.Middleware(WithRequestLog(recoverAPI(mux)))
 }
 
-// WithRequestLog logs method, path, and duration for each request.
+// WithRequestLog logs method, path, and duration for each request, with the
+// request id where the request carries one.
 func WithRequestLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		next.ServeHTTP(w, r)
-		slog.Info("request",
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"duration", time.Since(start),
-		)
+		}
+		if id := requestid.FromContext(r.Context()); id != "" {
+			attrs = append(attrs, "request_id", id)
+		}
+		slog.Info("request", attrs...)
 	})
 }
 

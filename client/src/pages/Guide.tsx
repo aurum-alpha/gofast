@@ -29,6 +29,7 @@ import {
   type ProviderStatus,
 } from '../lib/guideLoad'
 import type { XmltvProgramme } from '../lib/xmltv'
+import { apiFetch, failureText } from '../lib/api'
 
 const PX_PER_MIN = 4
 const LABEL_W = 220
@@ -224,15 +225,9 @@ export function GuidePage() {
       setBootError(null)
       try {
         const [chansRes, provRes] = await Promise.all([
-          fetch('/api/channels', { signal: ac.signal }),
-          fetch('/api/providers', { signal: ac.signal }),
+          apiFetch('/api/channels', { signal: ac.signal }),
+          apiFetch('/api/providers', { signal: ac.signal }),
         ])
-        if (!chansRes.ok) {
-          throw new Error(`channels: ${chansRes.status} ${chansRes.statusText}`)
-        }
-        if (!provRes.ok) {
-          throw new Error(`providers: ${provRes.status} ${provRes.statusText}`)
-        }
         const chansBody = (await chansRes.json()) as { channels: ChannelMeta[] }
         const provBody = (await provRes.json()) as {
           providers: { id: string; enabled: boolean; label: string }[]
@@ -264,7 +259,7 @@ export function GuidePage() {
           (err instanceof DOMException && err.name === 'AbortError')
         )
           return
-        setBootError(err instanceof Error ? err.message : String(err))
+        setBootError(failureText(err))
         setBooting(false)
       }
     })()

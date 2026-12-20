@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  ConfigSaveError,
   fetchConfig,
   reloadSummary,
   saveConfig,
@@ -9,6 +8,7 @@ import {
   type ConfigResponse,
   type PathOp,
 } from '../lib/config'
+import { failureText, isProblemOf } from '../lib/api'
 
 /** Draft mirrors the form controls: everything is a string except enabled. */
 type Draft = {
@@ -129,8 +129,7 @@ export function ConfigProviderPage() {
       try {
         await load()
       } catch (err: unknown) {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(failureText(err))
       }
     })()
     return () => {
@@ -224,7 +223,7 @@ export function ConfigProviderPage() {
       await load()
       setToast(reloadSummary(result.reloads))
     } catch (err: unknown) {
-      if (err instanceof ConfigSaveError && err.status === 409) {
+      if (isProblemOf(err, 'stale-revision')) {
         await load().catch(() => {})
         setToast({
           ok: false,
@@ -234,7 +233,7 @@ export function ConfigProviderPage() {
       } else {
         setToast({
           ok: false,
-          message: err instanceof Error ? err.message : String(err),
+          message: failureText(err),
         })
       }
     } finally {

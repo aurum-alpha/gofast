@@ -1,5 +1,7 @@
 /** Types + fetch/save helpers for the settings editor (/api/config). */
 
+import { apiJSON, jsonBody } from './api'
+
 export type FieldSource = 'default' | 'file' | 'env'
 
 export type ConfigField = {
@@ -72,39 +74,22 @@ export type ReloadResult = { name: string; error?: string }
 
 export type SaveResponse = { revision: string; reloads: ReloadResult[] }
 
-/** Save failure with the HTTP status so callers can special-case 409. */
-export class ConfigSaveError extends Error {
-  status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-
 export async function fetchConfig(): Promise<ConfigResponse> {
-  const res = await fetch('/api/config')
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-  return (await res.json()) as ConfigResponse
+  return apiJSON<ConfigResponse>('/api/config')
 }
 
+/**
+ * Saves a change. A failure is an ApiFailure; `stale-revision` is the type
+ * of a save that lost a race with another one.
+ */
 export async function saveConfig(
   revision: string,
   ops: PathOp[],
 ): Promise<SaveResponse> {
-  const res = await fetch('/api/config', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision, ops }),
-  })
-  if (!res.ok) {
-    const text = (await res.text()).trim()
-    throw new ConfigSaveError(
-      res.status,
-      text || `${res.status} ${res.statusText}`,
-    )
-  }
-  return (await res.json()) as SaveResponse
+  return apiJSON<SaveResponse>(
+    '/api/config',
+    jsonBody('PUT', { revision, ops }),
+  )
 }
 
 /** Human summary of a save's reload report ("applied live" vs failures). */

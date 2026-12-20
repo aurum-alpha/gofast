@@ -12,6 +12,7 @@ import (
 	"github.com/j27-aurum/gofast/internal/format"
 	"github.com/j27-aurum/gofast/internal/groups"
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/provider"
 )
 
@@ -74,7 +75,7 @@ type groupsRequest struct {
 func GroupsHandler(store *config.Store, policy func() *groups.Policy, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		writeGroups(w, store, policy(), reg)
@@ -88,17 +89,16 @@ func GroupsHandler(store *config.Store, policy func() *groups.Policy, reg *provi
 func GroupsSaveHandler(store *config.Store, policy func() *groups.Policy, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPut)
 			return
 		}
 		var req groupsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		if !readJSON(w, r, 0, &req) {
 			return
 		}
 		doc, err := req.toDoc()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			invalid(w, r, "merges", problem.RuleInvalid, err.Error())
 			return
 		}
 		ops := []config.PathOp{{Path: "groups", Value: doc}}
@@ -106,14 +106,7 @@ func GroupsSaveHandler(store *config.Store, policy func() *groups.Policy, reg *p
 			ops = []config.PathOp{{Path: "groups", Remove: true}}
 		}
 		if _, err := store.Save(r.Context(), "", ops); err != nil {
-			switch {
-			case errors.Is(err, config.ErrReadOnly):
-				http.Error(w, "config file is read-only; mount /data (or the config path) read-write to save groups", http.StatusConflict)
-			case errors.Is(err, config.ErrInvalid):
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			saveFailed(w, r, err, "groups")
 			return
 		}
 		writeGroups(w, store, policy(), reg)

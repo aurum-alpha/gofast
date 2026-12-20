@@ -2,10 +2,8 @@ package server
 
 import (
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -44,25 +42,15 @@ type proxyIngestEvent struct {
 func ProxyEventsHandler(store *proxyactivity.Store, emitter *health.Emitter, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPost)
 			return
 		}
 		if store == nil {
-			http.Error(w, "proxy activity unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, proxyIngestMaxBytes+1))
-		if err != nil {
-			http.Error(w, "read body", http.StatusBadRequest)
-			return
-		}
-		if len(body) > proxyIngestMaxBytes {
-			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+			unavailable(w, r, "the proxy activity store")
 			return
 		}
 		var env proxyIngestEnvelope
-		if err := json.Unmarshal(body, &env); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
+		if !readJSON(w, r, proxyIngestMaxBytes, &env) {
 			return
 		}
 		events := make([]proxyactivity.Event, 0, len(env.Events))
@@ -78,7 +66,7 @@ func ProxyEventsHandler(store *proxyactivity.Store, emitter *health.Emitter, reg
 			})
 		}
 		if err := store.IngestBatch(env.ProxyID, events, env.Snapshot); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "storing the proxy's events", err)
 			return
 		}
 		applyPlaybackHealth(r, emitter, reg, events)
@@ -120,16 +108,16 @@ func applyPlaybackHealth(r *http.Request, emitter *health.Emitter, reg *provider
 func ProxyStatusHandler(store *proxyactivity.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if store == nil {
-			http.Error(w, "proxy activity unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the proxy activity store")
 			return
 		}
 		st, err := store.StatusView()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the proxy's status", err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -142,11 +130,11 @@ func ProxyStatusHandler(store *proxyactivity.Store) http.HandlerFunc {
 func ProxyEventsQueryHandler(store *proxyactivity.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if store == nil {
-			http.Error(w, "proxy activity unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the proxy activity store")
 			return
 		}
 		q := proxyactivity.Query{
@@ -156,17 +144,14 @@ func ProxyEventsQueryHandler(store *proxyactivity.Store) http.HandlerFunc {
 		if f := r.URL.Query().Get("failures"); f == "1" || strings.EqualFold(f, "true") {
 			q.FailuresOnly = true
 		}
-		if lim := r.URL.Query().Get("limit"); lim != "" {
-			n, err := strconv.Atoi(lim)
-			if err != nil || n < 0 {
-				http.Error(w, "invalid limit", http.StatusBadRequest)
-				return
-			}
-			q.Limit = n
+		limit, ok := queryLimit(w, r)
+		if !ok {
+			return
 		}
+		q.Limit = limit
 		events, err := store.QueryEvents(q)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the proxy's events", err)
 			return
 		}
 		if events == nil {

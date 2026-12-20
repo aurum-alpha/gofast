@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/refresh"
 )
 
@@ -15,21 +17,22 @@ import (
 func ProviderRefreshHandler(svc *refresh.Service, runCtx context.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPost)
 			return
 		}
 		id := model.ProviderID(r.PathValue("id"))
 		err := svc.TriggerAsync(runCtx, id)
 		if errors.Is(err, refresh.ErrUnknownProvider) {
-			http.NotFound(w, r)
+			unknownProvider(w, r, string(id))
 			return
 		}
 		if errors.Is(err, refresh.ErrRefreshInFlight) {
-			http.Error(w, "refresh already in progress", http.StatusConflict)
+			problems.Write(w, r, problem.RefreshInProgress,
+				fmt.Sprintf("provider %q is already refreshing, so no second refresh was started", id))
 			return
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "starting the provider's refresh", err)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)

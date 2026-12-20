@@ -10,6 +10,7 @@ import (
 	"github.com/j27-aurum/gofast/internal/config"
 	"github.com/j27-aurum/gofast/internal/dedupe"
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/provider"
 )
 
@@ -40,7 +41,7 @@ type dedupeApplyAction struct {
 func DedupesHandler(store *config.Store, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		writeDedupes(w, store, reg, nil)
@@ -52,28 +53,25 @@ func DedupesHandler(store *config.Store, reg *provider.Registry) http.HandlerFun
 func DedupesApplyHandler(store *config.Store, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPut)
 			return
 		}
-		if !sameOrigin(r) {
-			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		if refuseCrossOrigin(w, r) {
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 		var req dedupeApplyRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		if !readJSON(w, r, 8<<20, &req) {
 			return
 		}
 		cfg := store.Current()
 		if cfg == nil {
-			http.Error(w, "config not loaded", http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the loaded config", errConfigNotLoaded)
 			return
 		}
 
 		ops, err := buildDedupeApplyOps(cfg, req)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			invalid(w, r, "actions", problem.RuleInvalid, err.Error())
 			return
 		}
 		if len(ops) == 0 {
@@ -82,16 +80,7 @@ func DedupesApplyHandler(store *config.Store, reg *provider.Registry) http.Handl
 		}
 		reloads, err := store.Save(r.Context(), req.Revision, ops)
 		if err != nil {
-			switch {
-			case errors.Is(err, config.ErrStaleRevision):
-				http.Error(w, "config changed since it was loaded; reload and retry", http.StatusConflict)
-			case errors.Is(err, config.ErrReadOnly):
-				http.Error(w, "config file is read-only; mount /data (or the config path) read-write to save dedupe settings", http.StatusForbidden)
-			case errors.Is(err, config.ErrInvalid):
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			saveFailed(w, r, err, "actions")
 			return
 		}
 		writeDedupes(w, store, reg, reloads)

@@ -9,8 +9,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
+
+	"gopkg.in/yaml.v3"
 )
 
 // ErrStaleRevision is returned by Save when the caller's revision does not
@@ -198,7 +201,23 @@ func (s *Store) validateCandidate(candidate []byte) error {
 		return fmt.Errorf("config: close candidate: %w", classify(err))
 	}
 	if _, err := New(name); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+		slog.Warn("config candidate refused", "err", err)
+		return fmt.Errorf("%w: %s", ErrInvalid, candidateReason(err, name, filepath.Base(s.path)))
 	}
 	return nil
+}
+
+// candidateReason says why New refused a candidate, in words for the caller
+// that sent the change. A value of the wrong type is said as that: the
+// parser's own text names Go types. The candidate's temp name means nothing
+// to a caller, so any other reason names the file it stands for.
+func candidateReason(err error, tempName, fileName string) string {
+	var mistyped *yaml.TypeError
+	if errors.As(err, &mistyped) {
+		if len(mistyped.Errors) == 1 {
+			return "config: a value is not of the type its setting takes, such as text where a duration or a number belongs"
+		}
+		return fmt.Sprintf("config: %d values are not of the type their settings take, such as text where a duration or a number belongs", len(mistyped.Errors))
+	}
+	return strings.ReplaceAll(err.Error(), tempName, fileName)
 }

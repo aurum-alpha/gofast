@@ -163,8 +163,8 @@ func TestChannelProgrammesBadQuery(t *testing.T) {
 	}
 	for _, path := range cases {
 		rec := getProgrammes(t, reg, path)
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("%s: status %d body=%s (want 400)", path, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: status %d body=%s (want 422)", path, rec.Code, rec.Body.String())
 		}
 	}
 }

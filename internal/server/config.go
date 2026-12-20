@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"github.com/j27-aurum/gofast/internal/config"
 	"github.com/j27-aurum/gofast/internal/health"
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/provider"
 	"github.com/j27-aurum/gofast/internal/providerset"
 )
@@ -84,12 +84,12 @@ type configSaveResponse struct {
 func ConfigHandler(store *config.Store, reg *provider.Registry, sched *health.Scheduler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		cfg := store.Current()
 		if cfg == nil {
-			http.Error(w, "config unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the config store")
 			return
 		}
 		fileKeys, err := config.FileKeys(store.Path())
@@ -119,55 +119,44 @@ func ConfigHandler(store *config.Store, reg *provider.Registry, sched *health.Sc
 
 // ConfigSaveHandler serves PUT /api/config: typed path ops + revision through
 // Store.Save (validate via the boot load path, persist comment-preserving,
-// reload the snapshot, kick every Reloader). Errors: 400 malformed, 403
-// read-only, 409 stale revision, 422 invalid candidate or locked field.
+// reload the snapshot, kick every Reloader). Failures: malformed-body,
+// cross-origin-request, config-read-only, stale-revision, and invalid-request
+// for an invalid candidate or a locked field.
 func ConfigSaveHandler(store *config.Store, reg *provider.Registry, sched *health.Scheduler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPut)
 			return
 		}
-		if !sameOrigin(r) {
-			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		if refuseCrossOrigin(w, r) {
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var req configSaveRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		if !readJSON(w, r, 1<<20, &req) {
 			return
 		}
 		if len(req.Ops) == 0 {
-			http.Error(w, "no ops", http.StatusBadRequest)
+			invalid(w, r, "ops", problem.RuleRequired, "ops must name at least one setting to change")
 			return
 		}
 		shadow := config.EnvShadow()
 		for _, op := range req.Ops {
 			if op.Path == "ops_report.smtp.password_set" {
-				http.Error(w, "ops_report.smtp.password_set is read-only", http.StatusUnprocessableEntity)
+				invalid(w, r, op.Path, problem.RuleReadOnly, op.Path+" is read-only; set ops_report.smtp.password instead")
 				return
 			}
 			if restartOnly[op.Path] {
-				http.Error(w, op.Path+" requires editing config.yaml and restarting; it is not live-editable", http.StatusUnprocessableEntity)
+				invalid(w, r, op.Path, problem.RuleReadOnly, op.Path+" requires editing config.yaml and restarting; it is not live-editable")
 				return
 			}
 			if env, locked := shadow[op.Path]; locked {
-				http.Error(w, op.Path+" is set by "+env+"; unset the environment variable to edit it", http.StatusUnprocessableEntity)
+				invalid(w, r, op.Path, problem.RuleReadOnly, op.Path+" is set by "+env+"; unset the environment variable to edit it")
 				return
 			}
 		}
 		reloads, err := store.Save(r.Context(), req.Revision, req.Ops)
 		if err != nil {
-			switch {
-			case errors.Is(err, config.ErrStaleRevision):
-				http.Error(w, "config changed since it was loaded; reload and retry", http.StatusConflict)
-			case errors.Is(err, config.ErrReadOnly):
-				http.Error(w, "config file is read-only; mount /data (or the config path) read-write to save settings", http.StatusForbidden)
-			case errors.Is(err, config.ErrInvalid):
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			saveFailed(w, r, err, changedField(req.Ops))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -176,6 +165,15 @@ func ConfigSaveHandler(store *config.Store, reg *provider.Registry, sched *healt
 			Reloads:  reloads,
 		})
 	}
+}
+
+// changedField is the input a refused candidate is reported against: the
+// setting itself where the request changed one, the whole list otherwise.
+func changedField(ops []config.PathOp) string {
+	if len(ops) == 1 {
+		return ops[0].Path
+	}
+	return "ops"
 }
 
 // configFields builds the per-field view for every top-level setting the UI

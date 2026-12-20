@@ -1,5 +1,7 @@
 /** Channel detail programmes fetch + Now/Next helpers. */
 
+import { apiJSON } from './api'
+
 export type Programme = {
   channel_id: string
   title: string
@@ -19,11 +21,7 @@ export async function fetchChannelProgrammes(
   normalizedId: string,
 ): Promise<Programme[]> {
   const path = `/api/channels/${encodeURIComponent(provider)}/${encodeURIComponent(normalizedId)}/programmes`
-  const res = await fetch(path)
-  if (!res.ok) {
-    throw new Error(`${res.status} ${res.statusText}`)
-  }
-  const body = (await res.json()) as ProgrammesResponse
+  const body = await apiJSON<ProgrammesResponse>(path)
   return Array.isArray(body.programmes) ? body.programmes : []
 }
 

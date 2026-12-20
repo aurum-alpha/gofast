@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/j27-aurum/gofast/internal/cache"
 	"github.com/j27-aurum/gofast/internal/channelattr"
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/providerset"
 	"github.com/j27-aurum/gofast/internal/refresh"
 )
@@ -25,19 +27,19 @@ type CacheInventoryResponse struct {
 func CacheInventoryHandler(cc *cache.Cache, attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		inv, err := cc.Inventory(providerset.Known())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the cache inventory", err)
 			return
 		}
 		var attrStats channelattr.Stats
 		if attrs != nil {
 			attrStats, err = attrs.Stats(r.Context())
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				problems.Internal(w, r, "reading the channel attribute statistics", err)
 				return
 			}
 		}
@@ -49,16 +51,15 @@ func CacheInventoryHandler(cc *cache.Cache, attrs *channelattr.Store) http.Handl
 func CachePurgeAllHandler(svc *refresh.Service, runCtx context.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPost)
 			return
 		}
-		if !sameOrigin(r) {
-			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		if refuseCrossOrigin(w, r) {
 			return
 		}
 		result, err := svc.PurgeAllAndRefresh(runCtx, logosQuery(r))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "purging the cache", err)
 			return
 		}
 		status := http.StatusAccepted
@@ -73,25 +74,26 @@ func CachePurgeAllHandler(svc *refresh.Service, runCtx context.Context) http.Han
 func ProviderCachePurgeHandler(svc *refresh.Service, runCtx context.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPost)
 			return
 		}
-		if !sameOrigin(r) {
-			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		if refuseCrossOrigin(w, r) {
 			return
 		}
 		id := model.ProviderID(r.PathValue("id"))
 		result, err := svc.PurgeAndRefresh(runCtx, id, logosQuery(r))
 		if errors.Is(err, refresh.ErrUnknownProvider) {
-			http.NotFound(w, r)
+			unknownProvider(w, r, string(id))
 			return
 		}
 		if errors.Is(err, refresh.ErrRefreshInFlight) {
-			writeJSON(w, http.StatusConflict, result)
+			problems.Write(w, r, problem.RefreshInProgress, fmt.Sprintf(
+				"the purge removed %d files (%d bytes); provider %q is already refreshing, so no second refresh was started",
+				result.DeletedFiles, result.DeletedBytes, id))
 			return
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "purging the provider's cache", err)
 			return
 		}
 		writeJSON(w, http.StatusAccepted, result)
@@ -103,11 +105,10 @@ func ProviderCachePurgeHandler(svc *refresh.Service, runCtx context.Context) htt
 func LogosClearHandler(svc *refresh.Service, runCtx context.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodDelete)
 			return
 		}
-		if !sameOrigin(r) {
-			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		if refuseCrossOrigin(w, r) {
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
@@ -126,11 +127,11 @@ func LogosClearHandler(svc *refresh.Service, runCtx context.Context) http.Handle
 			stats, err = svc.ClearChannelLogo(runCtx, providerID, channelID)
 		}
 		if errors.Is(err, refresh.ErrUnknownProvider) {
-			http.NotFound(w, r)
+			unknownProvider(w, r, string(providerID))
 			return
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "clearing cached logos", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, stats)

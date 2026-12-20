@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatHealthWhen } from '../lib/channel'
 import {
-  ConfigSaveError,
   fetchConfig,
   reloadSummary,
   saveConfig,
@@ -19,6 +18,7 @@ import {
   type OpsReportArchiveMeta,
   type OpsReportSchedule,
 } from '../lib/opsReport'
+import { apiFetch, failureText, isProblemOf } from '../lib/api'
 
 type FieldKind =
   | 'text'
@@ -412,8 +412,7 @@ export function ConfigPage() {
       try {
         await load()
       } catch (err: unknown) {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(failureText(err))
       }
     })()
     return () => {
@@ -466,7 +465,7 @@ export function ConfigPage() {
       await load()
       setToast(reloadSummary(result.reloads))
     } catch (err: unknown) {
-      if (err instanceof ConfigSaveError && err.status === 409) {
+      if (isProblemOf(err, 'stale-revision')) {
         await load().catch(() => {})
         setToast({
           ok: false,
@@ -476,7 +475,7 @@ export function ConfigPage() {
       } else {
         setToast({
           ok: false,
-          message: err instanceof Error ? err.message : String(err),
+          message: failureText(err),
         })
       }
     } finally {
@@ -504,7 +503,7 @@ export function ConfigPage() {
       }
       await loadOps()
     } catch (err: unknown) {
-      setOpsError(err instanceof Error ? err.message : String(err))
+      setOpsError(failureText(err))
     } finally {
       setOpsBusy(null)
     }
@@ -748,16 +747,9 @@ export function ConfigPage() {
                 setCacheNote(null)
                 setCacheError(null)
                 try {
-                  const res = await fetch('/api/cache/purge', {
+                  const res = await apiFetch('/api/cache/purge', {
                     method: 'POST',
                   })
-                  if (res.status === 403) {
-                    setCacheError('Request blocked (same-origin check)')
-                    return
-                  }
-                  if (!res.ok) {
-                    throw new Error(`${res.status} ${res.statusText}`)
-                  }
                   const body = (await res.json()) as {
                     deleted_files?: number
                     deleted_bytes?: number
@@ -767,9 +759,7 @@ export function ConfigPage() {
                     `Removed ${body.deleted_files ?? 0} files · refresh ${body.refresh ?? '—'}`,
                   )
                 } catch (err: unknown) {
-                  setCacheError(
-                    err instanceof Error ? err.message : String(err),
-                  )
+                  setCacheError(failureText(err))
                 } finally {
                   setCacheBusy(null)
                 }
@@ -794,19 +784,14 @@ export function ConfigPage() {
                 setCacheNote(null)
                 setCacheError(null)
                 try {
-                  const res = await fetch('/api/logos', { method: 'DELETE' })
-                  if (!res.ok) {
-                    throw new Error(`${res.status} ${res.statusText}`)
-                  }
+                  const res = await apiFetch('/api/logos', { method: 'DELETE' })
                   const body = (await res.json()) as {
                     deleted_files?: number
                     deleted_bytes?: number
                   }
                   setCacheNote(`Cleared ${body.deleted_files ?? 0} logo files`)
                 } catch (err: unknown) {
-                  setCacheError(
-                    err instanceof Error ? err.message : String(err),
-                  )
+                  setCacheError(failureText(err))
                 } finally {
                   setCacheBusy(null)
                 }

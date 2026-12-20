@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type DemuxStableSession = {
   provider?: string
@@ -230,12 +231,10 @@ export function ProxyPage() {
       if (failures) q.set('failures', '1')
 
       Promise.all([
-        fetch('/api/proxy/status').then(async (res) => {
-          if (!res.ok) throw new Error(`status ${res.status}`)
+        apiFetch('/api/proxy/status').then(async (res) => {
           return res.json() as Promise<ProxyStatusResponse>
         }),
-        fetch(`/api/proxy/events?${q}`).then(async (res) => {
-          if (!res.ok) throw new Error(`events ${res.status}`)
+        apiFetch(`/api/proxy/events?${q}`).then(async (res) => {
           return res.json() as Promise<{ events: ProxyEvent[] }>
         }),
       ])
@@ -248,7 +247,7 @@ export function ProxyPage() {
         })
         .catch((err: unknown) => {
           if (cancelled) return
-          setError(err instanceof Error ? err.message : String(err))
+          setError(failureText(err))
           schedule(5000)
         })
     }

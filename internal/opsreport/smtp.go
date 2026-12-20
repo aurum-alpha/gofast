@@ -18,8 +18,16 @@ type Mailer struct {
 	DialTimeout time.Duration
 }
 
-// Send delivers subject/text/html from cfg.OpsReport addressing via SMTP.
+// Send delivers subject/text/html from cfg.OpsReport addressing via SMTP. A
+// failure is a *NotSentError.
 func (m *Mailer) Send(cfg config.OpsReport, subject, text, htmlBody string) error {
+	if err := m.send(cfg, subject, text, htmlBody); err != nil {
+		return &NotSentError{Cause: err}
+	}
+	return nil
+}
+
+func (m *Mailer) send(cfg config.OpsReport, subject, text, htmlBody string) error {
 	host := strings.TrimSpace(cfg.SMTP.Host)
 	if host == "" {
 		return fmt.Errorf("opsreport: smtp host is empty")

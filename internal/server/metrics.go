@@ -34,11 +34,11 @@ type metricsRow struct {
 func MetricsHandler(reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if reg == nil {
-			http.Error(w, "metrics unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the provider registry the metrics are read from")
 			return
 		}
 		rows := make([]metricsRow, 0, len(reg.Feeds()))
