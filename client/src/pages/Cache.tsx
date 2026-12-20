@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type DirStats = { files: number; bytes: number }
 
@@ -82,12 +83,11 @@ export function CachePage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch('/api/cache')
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+      const res = await apiFetch('/api/cache')
       setData((await res.json()) as CacheResponse)
       setError(null)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(failureText(err))
     }
   }, [])
 
@@ -108,31 +108,14 @@ export function CachePage() {
     setActionError(null)
     try {
       const res = await fn()
-      const body = (await res.json().catch(() => ({}))) as ClearStats & {
-        message?: string
-      }
-      if (res.status === 409) {
-        setActionError('Refresh already in progress')
-        return
-      }
-      if (res.status === 403) {
-        setActionError('Request blocked (same-origin check)')
-        return
-      }
-      if (!res.ok) {
-        throw new Error(
-          typeof body === 'object' && body && 'message' in body
-            ? String(body.message)
-            : `${res.status} ${res.statusText}`,
-        )
-      }
+      const body = (await res.json()) as ClearStats
       const files = body.deleted_files ?? 0
       const bytes = body.deleted_bytes ?? 0
       const refresh = body.refresh ? ` · refresh ${body.refresh}` : ''
       setNote(`Removed ${files} files (${formatBytes(bytes)})${refresh}`)
       await load()
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : String(err))
+      setActionError(failureText(err))
     } finally {
       setBusy(null)
     }
@@ -188,7 +171,7 @@ export function CachePage() {
             void runAction(
               'purge-all',
               'Purge all non-current cache generations, sweep orphans, and refresh enabled providers?',
-              () => fetch('/api/cache/purge', { method: 'POST' }),
+              () => apiFetch('/api/cache/purge', { method: 'POST' }),
             )
           }}
         >
@@ -201,7 +184,7 @@ export function CachePage() {
             void runAction(
               'logos-all',
               'Clear all cached logos? They will refill on the next request if logo caching is enabled.',
-              () => fetch('/api/logos', { method: 'DELETE' }),
+              () => apiFetch('/api/logos', { method: 'DELETE' }),
             )
           }}
         >
@@ -299,7 +282,7 @@ export function CachePage() {
                                 `purge-${p.id}`,
                                 `Soft-purge non-current generations for ${p.id} and refresh?`,
                                 () =>
-                                  fetch(
+                                  apiFetch(
                                     `/api/providers/${encodeURIComponent(p.id)}/cache/purge`,
                                     { method: 'POST' },
                                   ),
@@ -316,7 +299,7 @@ export function CachePage() {
                                 `logos-${p.id}`,
                                 `Clear logos for ${p.id}?`,
                                 () =>
-                                  fetch(
+                                  apiFetch(
                                     `/api/logos/${encodeURIComponent(p.id)}`,
                                     { method: 'DELETE' },
                                   ),

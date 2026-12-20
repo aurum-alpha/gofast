@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { apiFetch, failureText } from '../lib/api'
 
 type HostNode = {
   label: string
@@ -84,11 +85,8 @@ export function HostsPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/channels/hosts')
+    apiFetch('/api/channels/hosts')
       .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`${res.status} ${res.statusText}`)
-        }
         return res.json() as Promise<HostsResponse>
       })
       .then((body) => {
@@ -99,7 +97,7 @@ export function HostsPage() {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err))
+          setError(failureText(err))
         }
       })
     return () => {

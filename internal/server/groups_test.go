@@ -186,7 +186,7 @@ func TestGroupsHandlerPUTRejectsDuplicateNames(t *testing.T) {
 	payload := `{"enabled":true,"merges":[{"name":"News","members":["A"]},{"name":"news","members":["B"]}]}`
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/groups", strings.NewReader(payload)))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status %d body=%s (want 400)", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status %d body=%s (want 422)", rec.Code, rec.Body.String())
 	}
 }

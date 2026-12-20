@@ -26,7 +26,6 @@ import {
   type ChannelsLocationState,
 } from '../lib/channelsFilters'
 import {
-  ConfigSaveError,
   fetchChannelEmit,
   reloadSummary,
   saveChannelEmit,
@@ -41,6 +40,7 @@ import {
   type Programme,
 } from '../lib/channelProgrammes'
 import { ChannelPlayer } from '../components/ChannelPlayer'
+import { apiFetch, failureText, isProblemOf } from '../lib/api'
 
 type EmitDraft = {
   nameOn: boolean
@@ -309,9 +309,8 @@ export function ChannelDetailPage() {
 
   const loadHistory = useCallback(() => {
     const path = `/api/channels/${encodeURIComponent(provider)}/${encodeURIComponent(normalizedId)}/health/history`
-    fetch(path)
+    apiFetch(path)
       .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
         return res.json() as Promise<HistoryResponse>
       })
       .then((body) => {
@@ -319,15 +318,14 @@ export function ChannelDetailPage() {
         setHistoryError(null)
       })
       .catch((err: unknown) => {
-        setHistoryError(err instanceof Error ? err.message : String(err))
+        setHistoryError(failureText(err))
       })
   }, [provider, normalizedId])
 
   const loadPresenceHistory = useCallback(() => {
     const path = `/api/channels/${encodeURIComponent(provider)}/${encodeURIComponent(normalizedId)}/presence/history`
-    fetch(path)
+    apiFetch(path)
       .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
         return res.json() as Promise<PresenceHistoryResponse>
       })
       .then((body) => {
@@ -335,7 +333,7 @@ export function ChannelDetailPage() {
         setPresenceError(null)
       })
       .catch((err: unknown) => {
-        setPresenceError(err instanceof Error ? err.message : String(err))
+        setPresenceError(failureText(err))
       })
   }, [provider, normalizedId])
 
@@ -357,8 +355,7 @@ export function ChannelDetailPage() {
       try {
         await loadChannel()
       } catch (err: unknown) {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(failureText(err))
       }
     })()
     return () => {
@@ -385,7 +382,7 @@ export function ChannelDetailPage() {
           setGuide({
             key: channelKey,
             list: [],
-            error: err instanceof Error ? err.message : String(err),
+            error: failureText(err),
           })
         }
       }
@@ -397,9 +394,8 @@ export function ChannelDetailPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/health/schedule')
+    apiFetch('/api/health/schedule')
       .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
         return res.json() as Promise<ProbeSchedule>
       })
       .then((body) => {
@@ -448,7 +444,7 @@ export function ChannelDetailPage() {
       setEmitBaseline(draft)
       setEmitToast(reloadSummary(result.reloads ?? []))
     } catch (err: unknown) {
-      if (err instanceof ConfigSaveError && err.status === 409) {
+      if (isProblemOf(err, 'stale-revision')) {
         await loadChannel().catch(() => {})
         setEmitToast({
           ok: false,
@@ -458,7 +454,7 @@ export function ChannelDetailPage() {
       } else {
         setEmitToast({
           ok: false,
-          message: err instanceof Error ? err.message : String(err),
+          message: failureText(err),
         })
       }
     } finally {
@@ -473,11 +469,7 @@ export function ChannelDetailPage() {
     const suffix = kind === 'l1' ? '/health/probe/l1' : '/health/probe'
     const path = `/api/channels/${encodeURIComponent(provider)}/${encodeURIComponent(normalizedId)}${suffix}`
     try {
-      const res = await fetch(path, { method: 'POST' })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || `${res.status} ${res.statusText}`)
-      }
+      const res = await apiFetch(path, { method: 'POST' })
       const body = (await res.json()) as ProbeResponse
       setChannel((prev) => (prev ? { ...prev, health: body.health } : prev))
       const label = kind === 'l1' ? 'L1' : 'L2'
@@ -492,7 +484,7 @@ export function ChannelDetailPage() {
       )
       loadHistory()
     } catch (err: unknown) {
-      setProbeError(err instanceof Error ? err.message : String(err))
+      setProbeError(failureText(err))
     } finally {
       setProbeBusy(null)
     }
@@ -503,18 +495,10 @@ export function ChannelDetailPage() {
     setLogoError(null)
     setLogoNote(null)
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/logos/${encodeURIComponent(provider)}/${encodeURIComponent(normalizedId)}`,
         { method: 'DELETE' },
       )
-      if (res.status === 404) {
-        setLogoError('Provider or channel not found')
-        return
-      }
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || `${res.status} ${res.statusText}`)
-      }
       const body = (await res.json()) as { deleted_files?: number }
       setLogoNote(
         `Cleared ${body.deleted_files ?? 0} logo file(s); re-fetch runs when logo caching is on`,
@@ -523,7 +507,7 @@ export function ChannelDetailPage() {
         void loadChannel().catch(() => {})
       }, 2000)
     } catch (err: unknown) {
-      setLogoError(err instanceof Error ? err.message : String(err))
+      setLogoError(failureText(err))
     } finally {
       setLogoBusy(false)
     }

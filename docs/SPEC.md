@@ -109,6 +109,15 @@ streams). Default remains selective proxying (`AMAGI_SSAI` + `SESSION` +
   Guide UI uses `/api/guide/…` and is not counted. Status shows the summary;
   Access (`/access`) is the pull history table.
 
+**API errors.** Every failure under `/api/` is an RFC 9457
+`application/problem+json` document. Its members are `type` (the code a caller
+branches on), `title`, `status`, `detail`, `instance` and `request_id`. An
+invalid request adds `errors`, naming each refused field. The service's own
+types are declared in `problem-type-declaration.json`. Every response carries `X-Request-Id`. The
+playlist, guide, logo and stream routes answer a TV client and keep plain-text
+errors. `docs/ARCHITECTURE.md`, **API errors**, lists the types and the routes
+left out.
+
 ## Providers (initial set; architecture must make adding more trivial)
 
 Implement a `Provider` interface (Fetch() → normalized []Channel + []Programme)
@@ -516,7 +525,8 @@ On first boot with no file present, fastgen generates `/data/config.yaml` from t
 baked-in code defaults (deploy-varying env values are not baked in). App-managed
 settings persist back through a shared, atomic, comment/unknown-key-preserving YAML
 writer that keeps a `.bak` of the prior bytes. A read-only mount surfaces a clear
-"config is read-only" error instead of failing silently.
+"config is read-only" error (problem type `config-read-only`) instead of
+failing silently.
 
 **Settings UI + live hot-reload.** The UI Settings page edits config as
 typed controls (never a raw YAML editor). The rule is strict: **in the UI = live,

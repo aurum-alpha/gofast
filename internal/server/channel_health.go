@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/j27-aurum/gofast/internal/channelattr"
@@ -27,38 +26,29 @@ type healthProbeResponse struct {
 func ChannelHealthHistoryHandler(reg *provider.Registry, attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if attrs == nil {
-			http.Error(w, "channel attributes unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the channel attribute store")
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
 		if _, _, ok := lookupChannel(reg, providerID, normalizedID); !ok {
 			// Allow history for absent ghosts that still have attr rows.
-			if attrs == nil {
-				http.NotFound(w, r)
-				return
-			}
 			if _, ok := findChannelOrGhost(reg, attrs, string(providerID), normalizedID); !ok {
-				http.NotFound(w, r)
+				unknownChannel(w, r, string(providerID), normalizedID)
 				return
 			}
 		}
-		limit := 0
-		if raw := r.URL.Query().Get("limit"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 0 {
-				http.Error(w, "invalid limit", http.StatusBadRequest)
-				return
-			}
-			limit = n
+		limit, ok := queryLimit(w, r)
+		if !ok {
+			return
 		}
 		events, err := attrs.History(r.Context(), providerID, normalizedID, channelattr.KindHealth, limit)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the channel's health history", err)
 			return
 		}
 		if events == nil {
@@ -91,18 +81,18 @@ func ChannelHealthProbeL2Handler(reg *provider.Registry, sched *health.Scheduler
 func channelHealthProbe(reg *provider.Registry, sched *health.Scheduler, l2 bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPost)
 			return
 		}
 		if sched == nil {
-			http.Error(w, "health prober unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the health prober")
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
 		feed, ch, ok := lookupChannel(reg, providerID, normalizedID)
 		if !ok {
-			http.NotFound(w, r)
+			unknownChannel(w, r, string(providerID), normalizedID)
 			return
 		}
 		var (
@@ -116,11 +106,14 @@ func channelHealthProbe(reg *provider.Registry, sched *health.Scheduler, l2 bool
 			check, next, err = sched.ProbeL1Now(r.Context(), ch)
 		}
 		if err != nil {
-			if errors.Is(err, health.ErrNoProber) || errors.Is(err, health.ErrNoSegmentProber) {
-				http.Error(w, err.Error(), http.StatusServiceUnavailable)
-				return
+			switch {
+			case errors.Is(err, health.ErrNoProber):
+				unavailable(w, r, "the health prober")
+			case errors.Is(err, health.ErrNoSegmentProber):
+				unavailable(w, r, "the segment prober")
+			default:
+				problems.Internal(w, r, "recording the probe's result", err)
 			}
-			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 		feed.UpdateChannelHealth(normalizedID, next)

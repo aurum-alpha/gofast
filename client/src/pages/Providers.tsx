@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type ProviderStats = {
   fetched_at?: string
@@ -92,10 +93,7 @@ export function ProvidersPage() {
   const [refreshError, setRefreshError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/providers')
-    if (!res.ok) {
-      throw new Error(`${res.status} ${res.statusText}`)
-    }
+    const res = await apiFetch('/api/providers')
     const body = (await res.json()) as ProvidersResponse
     setData(body)
     setError(null)
@@ -108,8 +106,7 @@ export function ProvidersPage() {
       try {
         await load()
       } catch (err: unknown) {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(failureText(err))
       }
     })()
     return () => {
@@ -122,23 +119,9 @@ export function ProvidersPage() {
     setRefreshNote(null)
     setBusyId(id)
     try {
-      const res = await fetch(
-        `/api/providers/${encodeURIComponent(id)}/refresh`,
-        {
-          method: 'POST',
-        },
-      )
-      if (res.status === 409) {
-        setRefreshError(`${id}: refresh already in progress`)
-        return
-      }
-      if (res.status === 404) {
-        setRefreshError(`${id}: provider not found or disabled`)
-        return
-      }
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`)
-      }
+      await apiFetch(`/api/providers/${encodeURIComponent(id)}/refresh`, {
+        method: 'POST',
+      })
       setRefreshNote(
         `${id}: refresh started (fetch + classify runs in the background)`,
       )
@@ -149,7 +132,7 @@ export function ProvidersPage() {
         void load().catch(() => {})
       }, 8000)
     } catch (err: unknown) {
-      setRefreshError(err instanceof Error ? err.message : String(err))
+      setRefreshError(failureText(err))
     } finally {
       setBusyId(null)
       try {

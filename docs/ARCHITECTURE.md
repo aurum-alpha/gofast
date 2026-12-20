@@ -132,7 +132,7 @@ Follow [12factor.net/config](https://12factor.net/config) (see `AGENTS.md`):
 - **Optional YAML** on the data volume: `/data/config.yaml` for structured, non-secret settings. Provider *implementations* are code (packages under `internal/provider/<id>` exposing `New` + `DefaultSettings`, wired into a `map[id]provider.Reader`); the `providers` block only *overlays settings* for a known provider and cannot add one without shipping Go (unknown ids are ignored/warned). Every provider — LG, MJH providers (Pluto, Samsung, Roku, Plex), published-pair providers (Xumo, Tubi, TCL, LocalNow), and DistroTV (jsrdn feed) — runs only when its YAML block is present and may be disabled explicitly with `enabled: false`. A generated defaults-only config enables nothing. Runtime data only — ship `config.example.yaml` as a template; never commit a filled production file.
 - **Config store + hot reload (`internal/config`):** config is its own persistence pattern — one immutable in-memory snapshot, persisted comment-preserving, reconciled live. `config.Store` owns the lifecycle: `Load()` runs the one true load path (`config.New`: defaults → YAML → env) and swaps an `atomic.Pointer[Config]` snapshot plus a revision (SHA-256 of the file bytes); missing file on first boot → write baked-in `config.defaults()` (env values stay in the environment, not baked in). `Save(rev, ops)` — under a mutex — rejects stale revisions, applies dotted-path ops (`config.ApplyPathOps`: `yaml.Node` surgery preserving comments/order/unknown keys; remove = reset-to-default) to a candidate, validates the candidate through `config.New` on a temp file (the exact boot path), atomically renames with a `.bak`, reloads the snapshot, then kicks the ordered **`Reloader` registry** (`Reload(ctx, cfg) error`: logging slog `LevelVar` → `health.Scheduler` timer/worker re-arm → `refresh.Service` provider reconcile). Each subsystem reconciles however it wants; per-subsystem errors are reported in the PUT response without blocking later entries. Rule: **UI edit = live; file hand-edit = restart** (no file watching). Restart-only keys (`listen`, `data_dir`) have no reloader and no UI control. `config.EnvShadow()` marks env-overridden paths so the API/UI locks them (env always wins). Read-only mounts return a typed `ErrReadOnly`.
 - **Provider reconcile (`internal/providerset` + `refresh.Service.Reload`):** `providerset` is the catalog of shipped implementations (id → constructor, package defaults, and which optional settings fields the adapter reads, for the UI's `field_support`). `provider.Registry` is mutable under an RWMutex (`Upsert`/`Remove`); callers re-read `Feeds()` per operation. `refresh.Service` supervises one goroutine per enabled provider and on Reload diffs desired vs running: **disable** cancels the goroutine and drops the feed (aggregate/channel list/health sweeps forget it; `/{id}.m3u`+`/{id}.xml` 404) while cache generations and channel attrs stay on disk; **enable** restores from cached raw instantly (warm) or fetches (cold); **settings change** rebuilds the reader, reapplies from cache, and re-arms the timer on interval change. Emission policy / groups / categories / `cache_logos` / `base_url` slices are compared internally — `ReapplyAll` (emit URL rewrite only) runs when that slice changed. The logo cache is constructed at boot regardless of the flag and gated on the snapshot's `cache_logos`.
-- **`GET/PUT /api/config`:** GET returns the revision, source (path / from-file / writable), a per-field map (`value`, `source: default|file|env`, `editable`, env var, `restart_required`), the provider catalog with effective settings + `field_support`, and the probe schedule; secrets never appear (artwork CA PEMs redacted). PUT takes `{revision, ops}` (same-origin checked, 1 MB cap) through `Store.Save` and returns the new revision + per-subsystem reload report; errors: 400 malformed, 403 read-only/cross-origin, 409 stale revision, 422 invalid candidate or locked (env-shadowed / restart-only) path.
+- **`GET/PUT /api/config`:** GET returns the revision, source (path / from-file / writable), a per-field map (`value`, `source: default|file|env`, `editable`, env var, `restart_required`), the provider catalog with effective settings + `field_support`, and the probe schedule; secrets never appear (artwork CA PEMs redacted). PUT takes `{revision, ops}` (same-origin checked, 1 MB cap) through `Store.Save` and returns the new revision + per-subsystem reload report; errors, as problem types (see **API errors**): `malformed-body` (400), `config-read-only` and `cross-origin-request` (403), `stale-revision` (409), and `invalid-request` (422) for an invalid candidate or a locked (env-shadowed / restart-only) path, naming the setting in `errors[].field`.
 - **Per-channel emit (`providers.<id>.channel_emit`):** map of `ChannelEmit` keyed by normalized id on `ProviderSettings` — customizes emitted name/group/number/logo and export mode, plus `dedupe: true` when Dedupes apply disabled the channel. Applied in `refresh` transform/prepare (presentation → groups → pre-export soft-clear → emission policy); marshalers use `DisplayName()` / `EmittedGroup` / `OffsetNumber` / `LogoURL`. Persisted via `PUT /api/channels/{provider}/{id}/emit` as a whole-map `Store.Save` PathOp (normalized ids may contain `.`). Channel detail paints configured `emit` + `emit_defaults` for the Customize checkboxes and never invents `dedupe` (preserves an existing Dedupes marker). Force-include sets `ForceInclude` so `exclude_unhealthy` is skipped; DRM / needs-proxy / missing id|stream / unsupported classification remain hard blocks. `Channel.FilterReasons []FilterReason` accumulates every applicable exclusion; primary `FilterReason` drives badges. `EmittedURL` is minted whenever a playback path exists even if the channel stays excluded. Raw cache and synthetic-number maps are never mutated.
 - **Group taxonomy (`internal/groups`, `groups` key):** compiled `Policy` (from `groups.Doc`) resolves each upstream group to an emitted group-title and a disabled flag; `groups.Apply` runs in `refresh.prepare()` after Annotate and before `applyEmissionPolicy`, setting `Channel.EmittedGroup` on survivors and marking disabled-group channels `Excluded` with reason `disabled group "X"` (upstream `Channel.Group` untouched). Emitters use `EmittedGroup` when set, else the legacy `format.FormatGroupTitle`. Per-channel emit `group` wins over taxonomy afterward. `groups` is just another managed config key: `PUT /api/groups` routes through `Store.Save`, whose reload kick has `refresh.Service` recompile the policy and re-parse each provider's cached raw through the pipeline (recomputing exclusions from scratch — not the sticky post-exclusion lineup), then `agg.Notify()`. No restart. `GET /api/groups` returns the saved taxonomy plus a discovered upstream pool (auto-merged when ≥2 providers share an exact string) and a live effective-group preview from last-good `Stats.ByGroup`.
 - **Programme category taxonomy (`internal/categories`, `categories` key):** merges-only policy (no disable). `categories.Apply` runs in `refresh.prepare()` and sets `Programme.EmittedCategories` from upstream `Categories` when enabled; XMLTV marshal emits `ExportCategories()` (`EmittedCategories` when set, else `Categories`). Icons stay stripped. `GET/PUT /api/categories` mirrors Groups (discovered pool with `auto_merged` when ≥2 providers share a string, preview of effective buckets / programme counts) via `Store.Save` + Reload deep-equal on `cfg.Categories` → `ReapplyAll`. Guide UI colors blocks from the first exported category (deterministic hash palette).
@@ -161,6 +161,47 @@ Follow [12factor.net/config](https://12factor.net/config) (see `AGENTS.md`):
 - **Grow config with features:** add proxy / logo TLS / health keys only in the PRs that implement those features; extend `config.example.yaml` there. No standalone ahead-of-time config-layer issues.
 
 Deps target: **stdlib + `gopkg.in/yaml.v3` + `modernc.org/sqlite`** (channel-attr store; pure Go, distroless-friendly) unless an issue justifies more.
+
+## API errors
+
+Every failure fastgen's API answers is one document, RFC 9457 `application/problem+json`:
+
+```json
+{
+  "type": "https://errors.aurumalpha.com/gofast/stale-revision",
+  "title": "Stale revision",
+  "status": 409,
+  "detail": "the config changed after the revision this request carries was read; read it again and retry",
+  "instance": "/api/config",
+  "request_id": "01a29444-3f98-7a38-ae00-e5ff0ce7637e"
+}
+```
+
+- **`type` is the code.** A caller branches on it and on nothing else in the body. A type is the base `https://errors.aurumalpha.com/gofast`, a slash, and a slug; the base is one constant (`server.ProblemTypeBase`), the same in every deployment, and not configuration. Each type has one status and one title. A slug is never renamed and never comes to mean another failure.
+- **`title` and `detail` are for a person.** `detail` says what happened to this request in the caller's terms. It is reworded freely, so nothing parses it. It never carries an internal error: `internal-error` logs the cause under the request id and answers a sentence naming that id.
+- **`request_id`** is minted by the service for every request (UUIDv7, `internal/requestid`), never taken from the caller. It is echoed in `X-Request-Id` on every response, success included, and is on the access log line.
+- **`errors`** is present on `invalid-request`: one `{field, rule, message}` per refused input. `rule` is one of `required`, `format`, `read_only`, `invalid`.
+
+| Type | Status | Answered when |
+| --- | --- | --- |
+| `malformed-body` | 400 | the request body is not the JSON the route reads |
+| `invalid-request` | 422 | the request is well formed and a value in it is refused |
+| `internal-error` | 500 | the service failed; the cause is in the log under the request id |
+| `resource-not-found` | 404 | a routed path names a provider, channel or report archive that does not exist |
+| `config-read-only` | 403 | a save reached a config file the process cannot write |
+| `cross-origin-request` | 403 | a state-changing request came from another origin |
+| `stale-revision` | 409 | a save carried a revision older than the stored config |
+| `channel-absent` | 409 | a channel's emit settings were saved while the provider no longer lists the channel |
+| `refresh-in-progress` | 409 | a refresh was asked for while that provider is already refreshing |
+| `mail-not-sent` | 502 | the ops report could not be mailed; `detail` is the mail settings' or the mail server's reason |
+
+The first three are the types every Aurum Alpha service shares. The other seven are fastgen's own and are declared, with status and title, in `problem-type-declaration.json` at the repository root. A status that is the whole story answers `type: "about:blank"`, with the status phrase as its title. Those are 404 for a path no route serves, 405 (with `Allow`), 413 and 503. A 503 is a part this process does not run, or a guide not built yet.
+
+**One writer.** `internal/problem` holds the document, the types and the writer; `internal/server/problems.go` holds the base and the helpers handlers call. No API handler calls `http.Error`. The same writer answers a path under `/api/` that no route serves, so the page is never served in place of an API answer. A panic under `/api/` is answered as `internal-error`. `internal/problem/slug_test.go` holds the code's types to the declaration, and `internal/server/problems_test.go` checks every document the handler tests produce.
+
+**Where the format is not ours, a failure is plain text.** A TV client, a guide importer or an image loader reads `/playlist.m3u`, `/epg.xml`, `/{provider}.m3u`, `/{provider}.xml` and `/logos/…`. A media player reads every fastproxy route (`/stream`, `/stable`, `/s`, `/seg`). Each reads the status and never a body. The pages and assets under `/` are the UI's. `/api/guide.xml` and `/api/guide/{provider}.xml` carry XMLTV on success and are read by the UI, so their failures are problem documents.
+
+**The client reads a failure in one place.** `client/src/lib/api.ts` is the only caller of `fetch`. A failed request is thrown as an `ApiFailure`: status, type, code, detail, request id and field errors. Pages branch on `isProblemOf` or `hasStatus`. `failureText` shows the detail, then the code and the request id. `client/src/lib/problemTypes.ts` mirrors the declaration and the base, and its test reads both.
 
 ## Milestones
 
@@ -193,6 +234,7 @@ internal/
   logocache/ refresh/
   proxy/         # FASTProxy rewrite, sessions, seg shuttle, reporter
   proxyactivity/ # gen-side SQLite glass for proxy events/snapshots (Proxy UI tab)
+  problem/ requestid/ # problem+json writer and types; per-request id
   server/ ui/   # ui embeds Vite dist from client/
 client/            # React + Vite source (build → client/dist, copied into the image)
 testdata/

@@ -2,13 +2,14 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 
 	"github.com/j27-aurum/gofast/internal/channelattr"
 	"github.com/j27-aurum/gofast/internal/config"
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/provider"
 )
 
@@ -29,12 +30,12 @@ type channelEmitRequest struct {
 func ChannelEmitHandler(store *config.Store, reg *provider.Registry, attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		ch, ok := findChannelOrGhost(reg, attrs, r.PathValue("provider"), r.PathValue("normalizedId"))
 		if !ok {
-			http.NotFound(w, r)
+			unknownChannel(w, r, r.PathValue("provider"), r.PathValue("normalizedId"))
 			return
 		}
 		if ch.Presence != channelattr.PresenceAbsent {
@@ -50,39 +51,34 @@ func ChannelEmitHandler(store *config.Store, reg *provider.Registry, attrs *chan
 func ChannelEmitSaveHandler(store *config.Store, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPut)
 			return
 		}
-		if !sameOrigin(r) {
-			http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		if refuseCrossOrigin(w, r) {
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
-		if normalizedID == "" {
-			http.Error(w, "missing channel id", http.StatusBadRequest)
-			return
-		}
 		ch, ok := findChannel(reg, string(providerID), normalizedID)
 		if !ok {
-			http.NotFound(w, r)
+			unknownChannel(w, r, string(providerID), normalizedID)
 			return
 		}
 		if ch.Presence == channelattr.PresenceAbsent {
-			http.Error(w, "channel absent from provider catalog", http.StatusConflict)
+			problems.Write(w, r, problem.ChannelAbsent, fmt.Sprintf(
+				"channel %q is no longer in provider %q's catalog, so its emit settings cannot be changed",
+				normalizedID, providerID))
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var req channelEmitRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		if !readJSON(w, r, 1<<20, &req) {
 			return
 		}
 
 		cfg := store.Current()
 		if cfg == nil {
-			http.Error(w, "config not loaded", http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the loaded config", errConfigNotLoaded)
 			return
 		}
 		overlay := cfg.Providers[providerID]
@@ -104,7 +100,7 @@ func ChannelEmitSaveHandler(store *config.Store, reg *provider.Registry) http.Ha
 				row.Dedupe = false
 			}
 			if err := row.Validate(); err != nil {
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				invalid(w, r, "emit", problem.RuleInvalid, err.Error())
 				return
 			}
 			emitMap[normalizedID] = row
@@ -119,16 +115,7 @@ func ChannelEmitSaveHandler(store *config.Store, reg *provider.Registry) http.Ha
 		}
 		reloads, err := store.Save(r.Context(), req.Revision, ops)
 		if err != nil {
-			switch {
-			case errors.Is(err, config.ErrStaleRevision):
-				http.Error(w, "config changed since it was loaded; reload and retry", http.StatusConflict)
-			case errors.Is(err, config.ErrReadOnly):
-				http.Error(w, "config file is read-only; mount /data (or the config path) read-write to save emit settings", http.StatusForbidden)
-			case errors.Is(err, config.ErrInvalid):
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			saveFailed(w, r, err, "emit")
 			return
 		}
 

@@ -201,6 +201,9 @@ func main() {
 			mux.HandleFunc("GET /playlist.m3u", server.AggregatePlaylist(cc, access))
 			mux.HandleFunc("GET /epg.xml", server.AggregateGuide(cc, access))
 			mux.HandleFunc("GET /{file}", server.PlaylistFile(reg, cc, uiHandler, access))
+			// An /api/ path no route above takes is the API's to refuse, not
+			// the UI's to answer with a page.
+			mux.Handle("/api/", server.APIFallback(mux))
 			mux.Handle("/", uiHandler)
 		},
 	}

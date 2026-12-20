@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type ExportMode = 'auto' | 'enabled' | 'disabled'
 
@@ -89,9 +90,8 @@ export function DedupesPage() {
   }
 
   function reload() {
-    return fetch('/api/dedupes')
+    return apiFetch('/api/dedupes')
       .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
         return res.json() as Promise<DedupesResponse>
       })
       .then((body) => {
@@ -106,7 +106,7 @@ export function DedupesPage() {
   useEffect(() => {
     let cancelled = false
     reload().catch((err: unknown) => {
-      if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      if (!cancelled) setError(failureText(err))
     })
     return () => {
       cancelled = true
@@ -334,7 +334,7 @@ export function DedupesPage() {
     setSaving(true)
     setToast(null)
     try {
-      const res = await fetch('/api/dedupes/apply', {
+      const res = await apiFetch('/api/dedupes/apply', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -344,12 +344,11 @@ export function DedupesPage() {
           actions,
         }),
       })
-      if (!res.ok) throw new Error(await res.text())
       const body = (await res.json()) as DedupesResponse
       hydrate(body)
       setToast('Applied — export updated')
     } catch (err: unknown) {
-      setToast(err instanceof Error ? err.message : String(err))
+      setToast(failureText(err))
     } finally {
       setSaving(false)
     }

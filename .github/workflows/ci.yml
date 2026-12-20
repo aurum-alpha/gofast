@@ -60,6 +60,15 @@ jobs:
     uses: aurum-alpha/workflows/.github/workflows/job-ci-conformance.yml@main
     secrets: inherit
 
+  # The catalog's contract checks over this tree. The file here they answer
+  # for is problem-type-declaration.json, the declaration of fastgen's own
+  # problem types, judged wherever the tree carries the schema that names it.
+  # It reads the tree and needs no build.
+  contract-conformance:
+    needs: [freshness-gate]
+    uses: aurum-alpha/workflows/.github/workflows/job-contract-conformance.yml@main
+    secrets: inherit
+
   server-go-mod:
     needs: [freshness-gate]
     uses: aurum-alpha/workflows/.github/workflows/job-go-mod.yml@main
@@ -481,6 +490,7 @@ jobs:
     needs:
       - coverage-upload
       - ci-conformance
+      - contract-conformance
       - freshness-gate
       - osv-scan
       - server-go-mod
@@ -524,11 +534,12 @@ jobs:
           on_default_branch: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
 
   version-release:
-    needs: [coverage-upload, ci-conformance, osv-scan, server-go-mod, server-go-fastgen-build, server-go-fastproxy-build, server-go-fmt, server-go-vet, server-go-test-unit, client-ts-react-build, client-ts-react-lint-oxlint, client-ts-react-fmt, client-ts-react-typecheck, client-ts-react-test-unit, client-ts-react-depcheck, server-go-lint-errcheck, server-go-lint-staticcheck, server-go-lint-ineffassign, server-go-lint-unused, server-go-govulncheck, server-go-fastgen-image-build, server-go-fastgen-image-starts, server-go-fastgen-image-publish, server-go-fastproxy-image-build, server-go-fastproxy-image-starts, server-go-fastproxy-image-publish, version-gate]
+    needs: [coverage-upload, ci-conformance, contract-conformance, osv-scan, server-go-mod, server-go-fastgen-build, server-go-fastproxy-build, server-go-fmt, server-go-vet, server-go-test-unit, client-ts-react-build, client-ts-react-lint-oxlint, client-ts-react-fmt, client-ts-react-typecheck, client-ts-react-test-unit, client-ts-react-depcheck, server-go-lint-errcheck, server-go-lint-staticcheck, server-go-lint-ineffassign, server-go-lint-unused, server-go-govulncheck, server-go-fastgen-image-build, server-go-fastgen-image-starts, server-go-fastgen-image-publish, server-go-fastproxy-image-build, server-go-fastproxy-image-starts, server-go-fastproxy-image-publish, version-gate]
     if: >-
       always()
       && (needs.coverage-upload.result == 'success' || needs.coverage-upload.result == 'skipped')
       && (needs.ci-conformance.result == 'success' || needs.ci-conformance.result == 'skipped')
+      && (needs.contract-conformance.result == 'success' || needs.contract-conformance.result == 'skipped')
       && (needs.osv-scan.result == 'success' || needs.osv-scan.result == 'skipped')
       && (needs.server-go-mod.result == 'success' || needs.server-go-mod.result == 'skipped')
       && needs.server-go-fastgen-build.result == 'success'

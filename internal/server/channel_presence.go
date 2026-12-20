@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/j27-aurum/gofast/internal/channelattr"
@@ -20,31 +19,26 @@ type presenceHistoryResponse struct {
 func ChannelPresenceHistoryHandler(reg *provider.Registry, attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if attrs == nil {
-			http.Error(w, "channel attributes unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the channel attribute store")
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
 		if _, ok := findChannelOrGhost(reg, attrs, string(providerID), normalizedID); !ok {
-			http.NotFound(w, r)
+			unknownChannel(w, r, string(providerID), normalizedID)
 			return
 		}
-		limit := 0
-		if raw := r.URL.Query().Get("limit"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 0 {
-				http.Error(w, "invalid limit", http.StatusBadRequest)
-				return
-			}
-			limit = n
+		limit, ok := queryLimit(w, r)
+		if !ok {
+			return
 		}
 		events, err := attrs.History(r.Context(), providerID, normalizedID, channelattr.KindPresence, limit)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "reading the channel's presence history", err)
 			return
 		}
 		if events == nil {
@@ -59,16 +53,16 @@ func ChannelPresenceHistoryHandler(reg *provider.Registry, attrs *channelattr.St
 func PresenceSummaryHandler(attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if attrs == nil {
-			http.Error(w, "channel attributes unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the channel attribute store")
 			return
 		}
 		sum, err := attrs.SummarizePresence(r.Context(), time.Now().UTC())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			problems.Internal(w, r, "summarizing channel presence", err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

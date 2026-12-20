@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/j27-aurum/gofast/internal/clientaccess"
+	"github.com/j27-aurum/gofast/internal/problem"
 )
 
 type clientAccessResponse struct {
@@ -36,7 +37,7 @@ type clientAccessEvent struct {
 func ClientAccessHandler(access *clientaccess.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		out := clientAccessResponse{
@@ -46,7 +47,7 @@ func ClientAccessHandler(access *clientaccess.Store) http.HandlerFunc {
 		if access != nil {
 			sum, err := access.Summary()
 			if err != nil {
-				http.Error(w, "read error", http.StatusInternalServerError)
+				problems.Internal(w, r, "reading the client access summary", err)
 				return
 			}
 			for _, s := range sum {
@@ -65,25 +66,22 @@ func ClientAccessHandler(access *clientaccess.Store) http.HandlerFunc {
 				File: strings.TrimSpace(r.URL.Query().Get("file")),
 				IP:   strings.TrimSpace(r.URL.Query().Get("ip")),
 			}
-			if lim := r.URL.Query().Get("limit"); lim != "" {
-				n, err := strconv.Atoi(lim)
-				if err != nil || n < 0 {
-					http.Error(w, "invalid limit", http.StatusBadRequest)
-					return
-				}
-				q.Limit = n
+			limit, ok := queryLimit(w, r)
+			if !ok {
+				return
 			}
+			q.Limit = limit
 			if st := r.URL.Query().Get("status"); st != "" {
 				n, err := strconv.Atoi(st)
 				if err != nil || (n != 200 && n != 304) {
-					http.Error(w, "invalid status", http.StatusBadRequest)
+					invalid(w, r, "status", problem.RuleInvalid, "status must be 200 or 304")
 					return
 				}
 				q.Status = n
 			}
 			recent, err := access.Recent(q)
 			if err != nil {
-				http.Error(w, "read error", http.StatusInternalServerError)
+				problems.Internal(w, r, "reading recent client access", err)
 				return
 			}
 			for _, e := range recent {

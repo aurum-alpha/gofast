@@ -19,7 +19,7 @@ type channelList struct {
 func ChannelsHandler(reg *provider.Registry, attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		chs := reg.Channels()
@@ -34,14 +34,14 @@ func ChannelsHandler(reg *provider.Registry, attrs *channelattr.Store) http.Hand
 func ChannelHandler(reg *provider.Registry, attrs *channelattr.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
 		ch, ok := findChannelOrGhost(reg, attrs, string(providerID), normalizedID)
 		if !ok {
-			http.NotFound(w, r)
+			unknownChannel(w, r, string(providerID), normalizedID)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

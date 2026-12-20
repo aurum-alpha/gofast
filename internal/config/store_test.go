@@ -96,6 +96,34 @@ func TestStoreSaveInvalidCandidateLeavesFileUntouched(t *testing.T) {
 	}
 }
 
+// The reason of a refused candidate reaches whoever sent the change, so it
+// names neither the temp file the candidate was checked in nor a Go type.
+func TestStoreSaveInvalidCandidateReasonIsForTheCaller(t *testing.T) {
+	store := newTestStore(t, "listen: \":8180\"\n")
+
+	// Text where a duration belongs fails New's parse.
+	_, err := store.Save(context.Background(), store.Revision(), []PathOp{{Path: "timeouts.http_client", Value: "soon"}})
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid, got %v", err)
+	}
+	for _, internal := range []string{".config-candidate-", "time.Duration", "unmarshal"} {
+		if strings.Contains(err.Error(), internal) {
+			t.Fatalf("the reason carries %q: %v", internal, err)
+		}
+	}
+	if !strings.Contains(err.Error(), "not of the type") {
+		t.Fatalf("the reason does not say what is wrong: %v", err)
+	}
+}
+
+func TestCandidateReasonNamesTheConfigFileNotTheTempFile(t *testing.T) {
+	err := fmt.Errorf("config: read %s: %w", "/data/.config-candidate-123.yaml", os.ErrPermission)
+	got := candidateReason(err, "/data/.config-candidate-123.yaml", "config.yaml")
+	if got != "config: read config.yaml: permission denied" {
+		t.Fatalf("candidateReason = %q", got)
+	}
+}
+
 func TestStoreSaveKicksReloadersInOrder(t *testing.T) {
 	store := newTestStore(t, "listen: \":8180\"\n")
 	var order []string

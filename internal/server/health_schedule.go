@@ -11,11 +11,11 @@ import (
 func HealthScheduleHandler(sched *health.Scheduler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		if sched == nil {
-			http.Error(w, "health scheduler unavailable", http.StatusServiceUnavailable)
+			unavailable(w, r, "the health scheduler")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

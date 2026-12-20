@@ -35,7 +35,7 @@ type hostTrieNode struct {
 func ChannelHostsHandler(reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		out := aggregateChannelHosts(reg.Channels())

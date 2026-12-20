@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/j27-aurum/gofast/internal/model"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/provider"
 )
 
@@ -20,21 +21,21 @@ type channelProgrammesResponse struct {
 func ChannelProgrammesHandler(reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
 		feed, _, ok := lookupChannel(reg, providerID, normalizedID)
 		if !ok {
-			http.NotFound(w, r)
+			unknownChannel(w, r, string(providerID), normalizedID)
 			return
 		}
 
 		now := time.Now().UTC()
-		from, to, err := programmesWindow(r, now)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		from, to, refused := programmesWindow(r, now)
+		if refused != nil {
+			problems.Invalid(w, r, *refused)
 			return
 		}
 
@@ -60,35 +61,35 @@ func ChannelProgrammesHandler(reg *provider.Registry) http.HandlerFunc {
 	}
 }
 
-func programmesWindow(r *http.Request, now time.Time) (from, to time.Time, err error) {
+// programmesWindow reads the from and to query parameters, defaulting to an
+// hour back and twelve ahead. refused is the parameter it could not take.
+func programmesWindow(r *http.Request, now time.Time) (from, to time.Time, refused *problem.FieldError) {
 	from = now.Add(-1 * time.Hour)
 	to = now.Add(12 * time.Hour)
-	if raw := r.URL.Query().Get("from"); raw != "" {
-		from, err = time.Parse(time.RFC3339, raw)
-		if err != nil {
-			return time.Time{}, time.Time{}, errInvalidProgrammesTime("from")
+	for _, bound := range []struct {
+		field string
+		at    *time.Time
+	}{{"from", &from}, {"to", &to}} {
+		raw := r.URL.Query().Get(bound.field)
+		if raw == "" {
+			continue
 		}
-		from = from.UTC()
-	}
-	if raw := r.URL.Query().Get("to"); raw != "" {
-		to, err = time.Parse(time.RFC3339, raw)
+		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return time.Time{}, time.Time{}, errInvalidProgrammesTime("to")
+			return time.Time{}, time.Time{}, &problem.FieldError{
+				Field:   bound.field,
+				Rule:    problem.RuleFormat,
+				Message: bound.field + " must be an RFC 3339 date-time",
+			}
 		}
-		to = to.UTC()
+		*bound.at = parsed.UTC()
 	}
 	if !from.Before(to) {
-		return time.Time{}, time.Time{}, errInvertedProgrammesWindow
+		return time.Time{}, time.Time{}, &problem.FieldError{
+			Field:   "from",
+			Rule:    problem.RuleInvalid,
+			Message: "from must be before to",
+		}
 	}
 	return from, to, nil
 }
-
-type programmesQueryError string
-
-func (e programmesQueryError) Error() string { return string(e) }
-
-func errInvalidProgrammesTime(field string) error {
-	return programmesQueryError("invalid " + field + ": want RFC3339")
-}
-
-const errInvertedProgrammesWindow programmesQueryError = "from must be before to"

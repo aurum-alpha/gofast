@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type DiscoveredProvider = {
   id: string
@@ -64,9 +65,8 @@ export function GroupsPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/groups')
+    apiFetch('/api/groups')
       .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
         return res.json() as Promise<GroupsResponse>
       })
       .then((body) => {
@@ -76,8 +76,7 @@ export function GroupsPage() {
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(failureText(err))
       })
     return () => {
       cancelled = true
@@ -251,20 +250,16 @@ export function GroupsPage() {
         })),
         disabled,
       }
-      const res = await fetch('/api/groups', {
+      const res = await apiFetch('/api/groups', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || `${res.status} ${res.statusText}`)
-      }
       const refreshed = (await res.json()) as GroupsResponse
       hydrate(refreshed)
       setToast('Saved and applied — no restart needed.')
     } catch (err: unknown) {
-      setToast(err instanceof Error ? err.message : String(err))
+      setToast(failureText(err))
     } finally {
       setSaving(false)
     }

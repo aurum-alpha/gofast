@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type ClientAccessEvent = {
   file: string
@@ -111,9 +112,8 @@ export function AccessPage() {
     if (ip.trim()) q.set('ip', ip.trim())
     if (status === '200' || status === '304') q.set('status', status)
 
-    fetch(`/api/client-access?${q}`)
+    apiFetch(`/api/client-access?${q}`)
       .then(async (res) => {
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
         return res.json() as Promise<ClientAccessResponse>
       })
       .then((body) => {
@@ -123,8 +123,7 @@ export function AccessPage() {
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) setError(failureText(err))
       })
     return () => {
       cancelled = true

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "service": "fastgen",
+  "types": {
+    "channel-absent": {
+      "status": 409,
+      "title": "Channel absent"
+    },
+    "config-read-only": {
+      "status": 403,
+      "title": "Config file is read-only"
+    },
+    "cross-origin-request": {
+      "status": 403,
+      "title": "Cross-origin request refused"
+    },
+    "mail-not-sent": {
+      "status": 502,
+      "title": "Mail not sent"
+    },
+    "refresh-in-progress": {
+      "status": 409,
+      "title": "Refresh in progress"
+    },
+    "resource-not-found": {
+      "status": 404,
+      "title": "Resource not found"
+    },
+    "stale-revision": {
+      "status": 409,
+      "title": "Stale revision"
+    }
+  }
+}

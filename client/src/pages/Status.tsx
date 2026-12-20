@@ -9,6 +9,7 @@ import {
   lineupStatusKinds,
 } from '../lib/channel'
 import { fetchOpsSchedule, type OpsReportSchedule } from '../lib/opsReport'
+import { apiJSON, failureText, hasStatus } from '../lib/api'
 
 type HealthzProvider = {
   id: string
@@ -152,6 +153,19 @@ function Metric({
   )
 }
 
+/**
+ * Reads a part of the page that only some processes run. Service Unavailable
+ * says this one does not, which the page shows as the part being absent.
+ */
+async function whereRunning<T>(path: string): Promise<T | null> {
+  try {
+    return await apiJSON<T>(path)
+  } catch (err: unknown) {
+    if (hasStatus(err, 503)) return null
+    throw err
+  }
+}
+
 export function StatusPage() {
   const [healthz, setHealthz] = useState<HealthzResponse | null>(null)
   const [channels, setChannels] = useState<Channel[] | null>(null)
@@ -170,33 +184,12 @@ export function StatusPage() {
 
     const poll = () => {
       Promise.all([
-        fetch('/healthz').then(async (res) => {
-          if (!res.ok) throw new Error(`healthz ${res.status}`)
-          return res.json() as Promise<HealthzResponse>
-        }),
-        fetch('/api/channels').then(async (res) => {
-          if (!res.ok) throw new Error(`channels ${res.status}`)
-          return res.json() as Promise<ChannelsResponse>
-        }),
-        fetch('/api/health/schedule').then(async (res) => {
-          if (res.status === 503) return null
-          if (!res.ok) throw new Error(`schedule ${res.status}`)
-          return res.json() as Promise<HealthSchedule>
-        }),
-        fetch('/api/client-access').then(async (res) => {
-          if (!res.ok) throw new Error(`client-access ${res.status}`)
-          return res.json() as Promise<ClientAccessResponse>
-        }),
-        fetch('/api/proxy/status').then(async (res) => {
-          if (res.status === 503) return null
-          if (!res.ok) throw new Error(`proxy-status ${res.status}`)
-          return res.json() as Promise<ProxyStatusResponse>
-        }),
-        fetch('/api/presence/summary').then(async (res) => {
-          if (res.status === 503) return null
-          if (!res.ok) throw new Error(`presence ${res.status}`)
-          return res.json() as Promise<PresenceSummary>
-        }),
+        apiJSON<HealthzResponse>('/healthz'),
+        apiJSON<ChannelsResponse>('/api/channels'),
+        whereRunning<HealthSchedule>('/api/health/schedule'),
+        apiJSON<ClientAccessResponse>('/api/client-access'),
+        whereRunning<ProxyStatusResponse>('/api/proxy/status'),
+        whereRunning<PresenceSummary>('/api/presence/summary'),
         fetchOpsSchedule().catch(() => null),
       ])
         .then(([hz, ch, sched, ca, px, pr, ops]) => {
@@ -213,7 +206,7 @@ export function StatusPage() {
         })
         .catch((err: unknown) => {
           if (cancelled) return
-          setError(err instanceof Error ? err.message : String(err))
+          setError(failureText(err))
           timer = window.setTimeout(poll, 5000)
         })
     }

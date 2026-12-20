@@ -1,3 +1,4 @@
+import { apiFetch, failureText, hasStatus } from './api'
 import { combinedId, namespaceXmltv, parseXMLTV, type Xmltv } from './xmltv'
 
 export type ChannelMeta = {
@@ -167,21 +168,13 @@ export async function loadProviderGuides(
     hooks.onStatuses(statuses.slice())
 
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/guide/${encodeURIComponent(id)}.xml?includeAll=true`,
         {
           signal: hooks.signal,
         },
       )
       if (hooks.signal.aborted) return
-      if (res.status === 404 || res.status === 503) {
-        statuses[i] = { id, phase: 'empty' }
-        hooks.onStatuses(statuses.slice())
-        continue
-      }
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`)
-      }
       const text = await res.text()
       if (hooks.signal.aborted) return
 
@@ -200,11 +193,14 @@ export async function loadProviderGuides(
       hooks.onStatuses(statuses.slice())
     } catch (err) {
       if (hooks.signal.aborted) return
-      statuses[i] = {
-        id,
-        phase: 'error',
-        error: err instanceof Error ? err.message : String(err),
+      // A provider with no guide yet (unknown here, or not ready) is empty,
+      // not broken.
+      if (hasStatus(err, 404) || hasStatus(err, 503)) {
+        statuses[i] = { id, phase: 'empty' }
+        hooks.onStatuses(statuses.slice())
+        continue
       }
+      statuses[i] = { id, phase: 'error', error: failureText(err) }
       hooks.onStatuses(statuses.slice())
     }
   }

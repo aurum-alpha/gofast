@@ -22,14 +22,14 @@ type proxyOriginResponse struct {
 func ProxyOriginHandler(reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		providerID := model.ProviderID(r.PathValue("provider"))
 		normalizedID := r.PathValue("normalizedId")
 		feed, ok := reg.Feed(providerID)
 		if !ok {
-			http.NotFound(w, r)
+			unknownProvider(w, r, string(providerID))
 			return
 		}
 		for _, ch := range feed.Channels() {
@@ -48,6 +48,6 @@ func ProxyOriginHandler(reg *provider.Registry) http.HandlerFunc {
 			})
 			return
 		}
-		http.NotFound(w, r)
+		unknownChannel(w, r, string(providerID), normalizedID)
 	}
 }

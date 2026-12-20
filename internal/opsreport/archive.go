@@ -2,7 +2,9 @@ package opsreport
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +16,9 @@ const (
 	archiveRetention = 90 * 24 * time.Hour
 	archivePrefix    = "report-"
 )
+
+// ErrArchiveNotFound is returned when no stored report has the id asked for.
+var ErrArchiveNotFound = errors.New("opsreport: archive not found")
 
 // Archive is one stored full report (official or preview).
 type Archive struct {
@@ -79,10 +84,13 @@ func archiveFilename(id string) string {
 func loadArchive(dir, id string) (Archive, error) {
 	id = sanitizeArchiveID(id)
 	if id == "" {
-		return Archive{}, fmt.Errorf("opsreport: empty archive id")
+		return Archive{}, ErrArchiveNotFound
 	}
 	path := filepath.Join(dir, archiveFilename(id))
 	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Archive{}, ErrArchiveNotFound
+	}
 	if err != nil {
 		return Archive{}, err
 	}

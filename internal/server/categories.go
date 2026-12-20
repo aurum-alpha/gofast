@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/j27-aurum/gofast/internal/categories"
 	"github.com/j27-aurum/gofast/internal/config"
+	"github.com/j27-aurum/gofast/internal/problem"
 	"github.com/j27-aurum/gofast/internal/provider"
 )
 
@@ -56,7 +56,7 @@ type categoriesRequest struct {
 func CategoriesHandler(store *config.Store, policy func() *categories.Policy, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodGet)
 			return
 		}
 		writeCategories(w, store, policy(), reg)
@@ -67,17 +67,16 @@ func CategoriesHandler(store *config.Store, policy func() *categories.Policy, re
 func CategoriesSaveHandler(store *config.Store, policy func() *categories.Policy, reg *provider.Registry) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			problems.MethodNotAllowed(w, r, http.MethodPut)
 			return
 		}
 		var req categoriesRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		if !readJSON(w, r, 0, &req) {
 			return
 		}
 		doc, err := req.toDoc()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			invalid(w, r, "merges", problem.RuleInvalid, err.Error())
 			return
 		}
 		ops := []config.PathOp{{Path: "categories", Value: doc}}
@@ -85,14 +84,7 @@ func CategoriesSaveHandler(store *config.Store, policy func() *categories.Policy
 			ops = []config.PathOp{{Path: "categories", Remove: true}}
 		}
 		if _, err := store.Save(r.Context(), "", ops); err != nil {
-			switch {
-			case errors.Is(err, config.ErrReadOnly):
-				http.Error(w, "config file is read-only; mount /data (or the config path) read-write to save categories", http.StatusConflict)
-			case errors.Is(err, config.ErrInvalid):
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
+			saveFailed(w, r, err, "categories")
 			return
 		}
 		writeCategories(w, store, policy(), reg)

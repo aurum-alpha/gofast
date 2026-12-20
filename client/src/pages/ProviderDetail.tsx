@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { apiFetch, failureText } from '../lib/api'
 
 type ProviderSettings = {
   id: string
@@ -158,10 +159,8 @@ export function ProviderDetailPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/providers/${encodeURIComponent(id)}`)
+    apiFetch(`/api/providers/${encodeURIComponent(id)}`)
       .then(async (response) => {
-        if (!response.ok)
-          throw new Error(`${response.status} ${response.statusText}`)
         return response.json() as Promise<ProviderDetail>
       })
       .then((detail) => {
@@ -171,8 +170,7 @@ export function ProviderDetailPage() {
         }
       })
       .catch((reason: unknown) => {
-        if (!cancelled)
-          setError(reason instanceof Error ? reason.message : String(reason))
+        if (!cancelled) setError(failureText(reason))
       })
     return () => {
       cancelled = true
@@ -184,34 +182,19 @@ export function ProviderDetailPage() {
     setRefreshNote(null)
     setRefreshError(null)
     try {
-      const res = await fetch(
-        `/api/providers/${encodeURIComponent(id)}/refresh`,
-        {
-          method: 'POST',
-        },
-      )
-      if (res.status === 409) {
-        setRefreshError('Refresh already in progress')
-        return
-      }
-      if (res.status === 404) {
-        setRefreshError('Provider not found or disabled')
-        return
-      }
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`)
-      }
+      await apiFetch(`/api/providers/${encodeURIComponent(id)}/refresh`, {
+        method: 'POST',
+      })
       setRefreshNote('Refresh started — stats update when the fetch finishes')
       window.setTimeout(() => {
-        void fetch(`/api/providers/${encodeURIComponent(id)}`)
+        void apiFetch(`/api/providers/${encodeURIComponent(id)}`)
           .then(async (r) => {
-            if (!r.ok) return
             setData((await r.json()) as ProviderDetail)
           })
           .catch(() => {})
       }, 3000)
     } catch (err: unknown) {
-      setRefreshError(err instanceof Error ? err.message : String(err))
+      setRefreshError(failureText(err))
     } finally {
       setRefreshBusy(false)
     }
@@ -222,25 +205,10 @@ export function ProviderDetailPage() {
     setRefreshNote(null)
     setRefreshError(null)
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/providers/${encodeURIComponent(id)}/cache/purge`,
         { method: 'POST' },
       )
-      if (res.status === 409) {
-        setRefreshError('Refresh already in progress')
-        return
-      }
-      if (res.status === 404) {
-        setRefreshError('Provider not found or disabled')
-        return
-      }
-      if (res.status === 403) {
-        setRefreshError('Request blocked (same-origin check)')
-        return
-      }
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`)
-      }
       const body = (await res.json()) as {
         deleted_files?: number
         refresh?: string
@@ -249,7 +217,7 @@ export function ProviderDetailPage() {
         `Purged ${body.deleted_files ?? 0} files — refresh ${body.refresh ?? 'accepted'}`,
       )
     } catch (err: unknown) {
-      setRefreshError(err instanceof Error ? err.message : String(err))
+      setRefreshError(failureText(err))
     } finally {
       setCacheBusy(null)
     }
@@ -260,20 +228,13 @@ export function ProviderDetailPage() {
     setRefreshNote(null)
     setRefreshError(null)
     try {
-      const res = await fetch(`/api/logos/${encodeURIComponent(id)}`, {
+      const res = await apiFetch(`/api/logos/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       })
-      if (res.status === 404) {
-        setRefreshError('Provider not found')
-        return
-      }
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`)
-      }
       const body = (await res.json()) as { deleted_files?: number }
       setRefreshNote(`Cleared ${body.deleted_files ?? 0} logo files`)
     } catch (err: unknown) {
-      setRefreshError(err instanceof Error ? err.message : String(err))
+      setRefreshError(failureText(err))
     } finally {
       setCacheBusy(null)
     }

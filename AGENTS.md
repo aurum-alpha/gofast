@@ -191,6 +191,7 @@ it. Each has its own section below:
 | What GoFAST is and is not responsible for | **Product boundaries** |
 | How state is stored and migrated | **Persistence design** |
 | Go style beyond `gofmt` and `vet` | **Idiomatic Go** |
+| How an API failure is answered | **API errors** |
 | Configuration strictly from the environment | **Config (Twelve-Factor)** |
 | Milestone ordering, M0 to M5 | **Milestone order** |
 | How a version is cut, and what a build stamps | **Version bumps** |
@@ -200,6 +201,17 @@ it. Each has its own section below:
 - **fastgen** is the primary product (M3U/XMLTV, UI, health).
 - **fastproxy** is an optional add-on (separate binary and Docker image).
 - Prefer extending shared `internal/` packages over duplicating logic.
+
+## API errors
+
+An API handler answers a failure through the writer in `internal/problem`, by
+the helpers in `internal/server/problems.go`, and never with `http.Error`;
+`detail` is written for the caller and never carries a Go error's text. A new
+problem type is a `Slug` there, an entry in `problem-type-declaration.json`
+and a line in `client/src/lib/problemTypes.ts`, in one change, and a slug is
+never renamed, reused or removed. The client calls `fetch` only in
+`client/src/lib/api.ts` and never reads a failure's words to decide anything.
+`docs/ARCHITECTURE.md`, **API errors**, holds the rest.
 
 ## Persistence design
 
