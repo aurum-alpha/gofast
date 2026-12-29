@@ -28,6 +28,9 @@ Linear and is legacy. Do not create or update Linear issues for this repository.
 The branch name carries the issue number: `37-distrotv-session-mint`, or
 `issue-37-distrotv-session-mint`.
 
+**Every pull request title starts with the issue identifier**, then says in one
+short sentence what the change does: `#NN Short sentence`.
+
 ## Commands
 
 Verbatim, and the same commands CI runs — these are read off the shared jobs in
